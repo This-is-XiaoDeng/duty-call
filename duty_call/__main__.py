@@ -2,7 +2,7 @@ from datetime import datetime
 import sys
 import threading
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtWidgets import QMainWindow, QApplication, QMessageBox, QSizePolicy
 from PySide6.QtCore import QTimer, QThread
 
@@ -19,11 +19,18 @@ class DutyCallWindow(QMainWindow, Ui_MainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setupUi(self)
-        # 不让表格的 sizeHint 反过来把窗口最小尺寸撑到屏幕之外
+        # 表格始终占满标题、时间之外的全部空间，字号再按这块实际区域计算；
+        # sizeHint 不参与布局，避免内容反过来把窗口撑出屏幕。
         self.students.setMinimumSize(0, 0)
         self.students.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored
         )
+        self.students.setWordWrap(True)
+        self.verticalLayout_2.setStretchFactor(self.students, 1)
+        self.students.installEventFilter(self)
+        self.duty_students: DutyStudents = {}
+        self._students_html = ""
+        self._fit_size: tuple[int, int] | None = None
         self.datetime_update_timer = QTimer(self)
         self.datetime_update_timer.timeout.connect(self.update_datetime)
         self.datetime_update_timer.setInterval(1000)
@@ -70,32 +77,24 @@ class DutyCallWindow(QMainWindow, Ui_MainWindow):
 
 
     def setup_duty_students(self) -> None:
-        screen = self.screen() or QApplication.primaryScreen()
-        geometry = screen.availableGeometry()
-        margins = self.verticalLayout_2.contentsMargins()
+        self.fit_students_table(self.students.width(), self.students.height())
 
-        # 标题、时间以及三个最小高度 40px 的间隔器都会占用高度；
-        # 再预留 80px 给布局边距/间距、48px 给最大化后的标题栏和边框，
-        # 避免表格把窗口撑出屏幕。
-        reserved_height = (
-            self.label.sizeHint().height()
-            + self.dt.sizeHint().height()
-            + 3 * 40
-            + margins.top()
-            + margins.bottom()
-            + 80
-            + 48
-        )
-        self.students.setText(
-            build_students_table(
-                self.duty_students,
-                max_width=max(
-                    1,
-                    geometry.width() - margins.left() - margins.right() - 16,
-                ),
-                max_height=max(1, geometry.height() - reserved_height),
-            )
-        )
+    def fit_students_table(self, width: int, height: int) -> None:
+        """按表格标签的实际大小重建表格，字号随可用空间自动缩放。"""
+        if width <= 0 or height <= 0 or not self.duty_students:
+            return
+        if (width, height) == self._fit_size:
+            return
+        self._fit_size = (width, height)
+        html = build_students_table(self.duty_students, width, height)
+        if html != self._students_html:
+            self._students_html = html
+            self.students.setText(html)
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.students and event.type() == QEvent.Type.Resize:
+            self.fit_students_table(event.size().width(), event.size().height())
+        return super().eventFilter(watched, event)
 
     def get_duty_students(self) -> DutyStudents:
         dt = datetime.now()
