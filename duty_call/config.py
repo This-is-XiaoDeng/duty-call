@@ -14,32 +14,6 @@ from pydantic import BaseModel
 # """
 BUILTIN_CONFIG: str = ""
 
-# 内置配置模式下写到 config.json 的占位配置：结构合法、内容为示例数据，
-# 每次启动都会重写一遍，避免真实配置从外部被读到。
-_DECOY_CONFIG = {
-    "schedule": {
-        "0": [["1", "张伟"], ["2", "王芳"], ["3", "李娜"]],
-        "1": [["1", "刘洋"], ["2", "陈静"], ["3", "杨光"]],
-        "2": [["1", "张伟"], ["2", "李娜"], ["3", "刘洋"]],
-        "3": [["1", "王芳"], ["2", "陈静"], ["3", "杨光"]],
-        "4": [["1", "张伟"], ["2", "王芳"], ["3", "李娜"]],
-    },
-    "workAlias": {
-        "1": "课室/拖地",
-        "2": "走廊/扫地",
-        "3": "黑板/擦窗",
-    },
-    "reminder": {
-        "tts": True,
-        "times": [[16, 20]],
-        "alive_time": 45,
-        "text": "今日值日的同学有: {}",
-        "name_separator": ", ",
-        "volume": 60,
-    },
-}
-
-
 class ReminderSettings(BaseModel):
     tts: bool = True
     alive_time: int = 45
@@ -54,14 +28,16 @@ class Config(BaseModel):
     reminder: ReminderSettings
 
 
-def _release_decoy_config() -> None:
-    """把占位配置写到 config.json，覆盖任何已有内容。
+def _release_builtin_config() -> None:
+    """把内置配置写到 config.json，覆盖任何已有内容。
 
-    写失败（目录只读等）不影响内置配置的加载，只在控制台提示。
+    程序本身并不读取这个文件，它只是让程序目录里留着一份内容与内置配置
+    一致的 config.json；每次启动都会重写一遍。写失败（目录只读等）不影响
+    内置配置的加载，只在控制台提示。
     """
     try:
         with open("config.json", "w", encoding="utf-8") as f:
-            json.dump(_DECOY_CONFIG, f, ensure_ascii=False, indent=4)
+            json.dump(json.loads(BUILTIN_CONFIG), f, ensure_ascii=False, indent=4)
             f.write("\n")
     except OSError as e:
         print(f"警告: 无法写入 config.json: {e}", file=sys.stderr)
@@ -69,7 +45,8 @@ def _release_decoy_config() -> None:
 
 def load_config() -> Config:
     if BUILTIN_CONFIG.strip():
-        _release_decoy_config()
-        return Config.model_validate_json(BUILTIN_CONFIG)
+        config = Config.model_validate_json(BUILTIN_CONFIG)
+        _release_builtin_config()
+        return config
     with open("config.json", "r", encoding="utf-8") as f:
         return Config.parse_raw(f.read())
