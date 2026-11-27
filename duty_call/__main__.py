@@ -61,8 +61,21 @@ class DutyCallWindow(QMainWindow, Ui_MainWindow):
                 print(f"Set reminder at {t.isoformat()}")
 
 
-    def remind(self) -> None:
+    def restore_window(self) -> None:
+        """取消最小化并把窗口提到最前。
+
+        Windows 下 showMaximized() 不一定会清除已有的最小化状态，所以先
+        显式 showNormal() 恢复再最大化铺满屏幕；raise_() 把窗口提到同级
+        窗口最上层，activateWindow() 尝试赋予键盘焦点并激活。
+        """
+        if self.isMinimized():
+            self.showNormal()
         self.showMaximized()
+        self.raise_()
+        self.activateWindow()
+
+    def remind(self) -> None:
+        self.restore_window()
         names = self.get_duty_student_list()
         text = self.config.reminder.text.format(self.config.reminder.name_separator.join(names))
         threading.Thread(target=tts, args=(text, self.config.reminder.volume)).start()
