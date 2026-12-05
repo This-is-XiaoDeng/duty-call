@@ -6,6 +6,7 @@ from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtWidgets import QMainWindow, QApplication, QMessageBox, QSizePolicy
 from PySide6.QtCore import QTimer, QThread
 
+from duty_call.schedule import resolve_schedule
 from duty_call.table import build_students_table
 from duty_call.tts import tts
 from duty_call.types import DutyStudents
@@ -29,6 +30,7 @@ class DutyCallWindow(QMainWindow, Ui_MainWindow):
         self.verticalLayout_2.setStretchFactor(self.students, 1)
         self.students.installEventFilter(self)
         self.duty_students: DutyStudents = {}
+        self.duty_speech_names: list[str] = []
         self._students_html = ""
         self._fit_size: tuple[int, int] | None = None
         self.datetime_update_timer = QTimer(self)
@@ -41,7 +43,7 @@ class DutyCallWindow(QMainWindow, Ui_MainWindow):
         except Exception as e:
             QMessageBox.critical(self, "加载配置失败", str(e))
             self.close()
-        self.duty_students = self.get_duty_students()
+        self.duty_students, self.duty_speech_names = self.get_duty_students()
         self.setup_duty_students()
 
         # 设置提醒定时器
@@ -76,17 +78,17 @@ class DutyCallWindow(QMainWindow, Ui_MainWindow):
 
     def remind(self) -> None:
         self.restore_window()
-        names = self.get_duty_student_list()
+        names = self.duty_speech_names
         text = self.config.reminder.text.format(self.config.reminder.name_separator.join(names))
         threading.Thread(target=tts, args=(text, self.config.reminder.volume)).start()
         QTimer.singleShot(self.config.reminder.alive_time * 1000, self.hide)
 
-    def get_duty_student_list(self) -> list[str]:
-        students = []
-        for group in self.duty_students.values():
-            for student in group:
-                students.append(student)
-        return students
+    def get_duty_students(self) -> tuple[DutyStudents, list[str]]:
+        dt = datetime.now()
+        weekday = dt.weekday()
+        if not (schedule := self.config.schedule.get(str(weekday))):
+            raise Exception("今天没有值日生")
+        return resolve_schedule(schedule, self.config.workAlias)
 
 
     def setup_duty_students(self) -> None:
@@ -108,22 +110,6 @@ class DutyCallWindow(QMainWindow, Ui_MainWindow):
         if watched is self.students and event.type() == QEvent.Type.Resize:
             self.fit_students_table(event.size().width(), event.size().height())
         return super().eventFilter(watched, event)
-
-    def get_duty_students(self) -> DutyStudents:
-        dt = datetime.now()
-        weekday = dt.weekday()
-        if not (schedule := self.config.schedule.get(str(weekday))):
-            raise Exception("今天没有值日生")
-        students = {}
-        for work, student in schedule:
-            work_name = self.config.workAlias.get(work, work)
-            if work_name not in students:
-                students[work_name] = []
-            students[work_name].append(student)
-        return students
-
-        
-
 
     def update_datetime(self):
         dt = datetime.now()
